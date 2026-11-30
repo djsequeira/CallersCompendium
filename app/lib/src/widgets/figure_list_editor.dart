@@ -3245,8 +3245,16 @@ class _FigureDraftCardState extends State<_FigureDraftCard> {
       return (l10n.danceFigureBeats(length), l10n.danceFigureBeats(limit));
     }
     return (
-      l10n.danceFigureBars(lengthBars.text, lengthBars.halfBars),
-      l10n.danceFigureBars(limitBars.text, limitBars.halfBars),
+      l10n.danceFigureBars(
+        lengthBars.text,
+        lengthBars.halfBars,
+        lengthBars.halfBars ~/ 2,
+      ),
+      l10n.danceFigureBars(
+        limitBars.text,
+        limitBars.halfBars,
+        limitBars.halfBars ~/ 2,
+      ),
     );
   }
 
@@ -5494,7 +5502,7 @@ class _BeatSummary extends StatelessWidget {
       if (totalBars != null && expectedBars != null) {
         final half = (totalBars.halfBars - expectedBars.halfBars).abs();
         final text = _halfBarsText(half);
-        final count = l10n.danceFigureBars(text, half);
+        final count = l10n.danceFigureBars(text, half, half ~/ 2);
         return totalBeats > expectedBeats!
             ? l10n.danceEditorOverByBars(count)
             : l10n.danceEditorUnderByBars(count);
@@ -5516,6 +5524,7 @@ class _BeatSummary extends StatelessWidget {
                 totalBars!.text,
                 expectedBars!.text,
                 expectedBars.halfBars,
+                expectedBars.halfBars ~/ 2,
               ),
               (final expected?, false) => l10n.danceEditorBeatTotal(
                 totalBeats,

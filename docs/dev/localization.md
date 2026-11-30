@@ -220,7 +220,9 @@ metadata block with a `description`; use ICU placeholders/plurals where relevant
 `app/test/l10n/arb_key_convention_test.dart` enforces the mechanical part on
 `app_en.arb`: lowerCamelCase keys, a non-empty `description` on every key, no
 orphaned `@key` block, and every ICU argument declared and typed in
-`@key.placeholders` (and every declared placeholder used). The area prefix is
+`@key.placeholders` (and every declared placeholder used, by English or, as
+`wholeBars` is by French, by a translation: decision sheet question 69). The
+area prefix is
 **not** asserted: the leading segments in use are an observation, and listing
 them would make each new feature area a failing build.
 
@@ -415,7 +417,8 @@ You do **not** need to write code to translate the app.
    marker you set by hand asserts a translation is current without anyone having
    read the English it claims to match. Leave the keys unchanged, and keep every
    ICU placeholder (e.g. `{example}`) and plural form intact — only the
-   surrounding words change.
+   surrounding words change, except where a string declares a placeholder for
+   a language whose grammar needs it (see `validate` below).
 
    This step means *translate*, not *fill in*. Never leave (or paste) the
    **English** value in a locale ARB to make a key look done: a key carrying
@@ -503,7 +506,12 @@ A model-agnostic pipeline with three subcommands:
   `app_en.arb`: keys must be a subset of the template; every message must keep
   the **same ICU arguments/placeholders** as the source (locale-specific plural
   categories such as `zero`/`few`/`many` are allowed, but a dropped, added, or
-  renamed placeholder — or a plural→plain change — fails); each present value's
+  renamed placeholder — or a plural→plain change — fails). One exception: a
+  translation may also use a placeholder the English `@key` declares though
+  the English text does not use it, and one it uses as a plural must be
+  declared a number (decision sheet question 69: French counts "1½ mesure"
+  from the whole bars, which `danceFigureBars` declares for it as
+  `wholeBars`). Each present value's
   `@key.x-sourceSha256` must match the current English source; `@@locale` must
   match the filename; any other copied `@key` metadata must equal the
   template's; and each value passes a content-safety scan (no C0/C1 control

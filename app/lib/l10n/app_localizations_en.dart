@@ -5296,7 +5296,7 @@ class AppLocalizationsEn extends AppLocalizations {
   String get exportLabelSeparator => ': ';
 
   @override
-  String danceFigureBars(String bars, int halfBars) {
+  String danceFigureBars(String bars, int halfBars, int wholeBars) {
     String _temp0 = intl.Intl.pluralLogic(
       halfBars,
       locale: localeName,
@@ -10527,6 +10527,7 @@ class AppLocalizationsEn extends AppLocalizations {
     String total,
     String expected,
     int expectedHalfBars,
+    int expectedWholeBars,
   ) {
     String _temp0 = intl.Intl.pluralLogic(
       expectedHalfBars,
