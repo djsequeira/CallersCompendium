@@ -193,6 +193,14 @@ sessions take both without a prompt.
   push, disable auto-merge first**, then clear the gates again on the new head.
   Otherwise the PR can merge as soon as CI on the new head goes green, before
   that head has been reviewed.
+
+  **Not for a PR that changes `app/pubspec.yaml`.** The `Release PR title`
+  workflow runs on it (and checks the title when the version changed), and it
+  is not a required status and is not in
+  `Merge gate`'s `needs`, so auto-merge does not wait for it: a release PR with
+  a wrong title would merge, and a squash commit's subject cannot be changed
+  afterwards. Wait for CI and take the next path, where `ci` reads every check
+  on the head, that one included.
 - **CI already green: merge directly.** GitHub refuses to enable auto-merge on
   a PR whose checks have all passed, which is common when CI finishes before
   the review posts (#2208). Squash-merge once
