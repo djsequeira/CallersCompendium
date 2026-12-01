@@ -267,6 +267,11 @@ STEPS: tuple[Step, ...] = (
         ),
     ),
     Step(
+        "build-fetch-retry",
+        "CI re-runs a Dart or Flutter command on a known fetch failure only, never on a real one, and every such command goes through the wrapper",
+        (py("tools/ci/test_retry_transient.py"),),
+    ),
+    Step(
         "apple-native-tests",
         "CI's ios and macos build legs run the native Swift RunnerTests when Apple native code changes",
         (
