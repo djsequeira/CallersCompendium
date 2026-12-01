@@ -835,7 +835,9 @@ bool _containsCompoundRun(
 /// default, else the neutral unknown-move fallback ([Taxonomy.effectiveParams]).
 /// A move that legitimately carries no beat cost (absent from `effectiveParams`)
 /// contributes 0. Never negative. This is the phrase-safe counterpart to raw
-/// [Figure.beats], which reads 0 for any figure whose count wasn't stored.
+/// [Figure.beats], which reads 0 for any figure whose count wasn't stored. A
+/// stored 0 counts 0: an importer stores it on the later clauses of a `;` line,
+/// whose count rides on the first clause (issue #2602).
 int _effectiveBeats(Taxonomy taxonomy, Figure figure) {
   final beats = taxonomy.effectiveParams(figure)['beats'];
   return beats is int && beats > 0 ? beats : 0;

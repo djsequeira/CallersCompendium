@@ -1475,6 +1475,59 @@ void main() {
     );
   });
 
+  group("a ';' line's later clause advances 0 (issue #2602)", () {
+    // The issue's three lines, read by `parseFigureLines` as the Caller's Box
+    // importer reads them: the line's 8 beats ride on the first clause and
+    // the later clause stores 0, so the next figure starts at beat 8, where
+    // `deriveSections` puts it.
+    for (final (line, laterKey) in [
+      ('Partner swing; cast down', 'cast'),
+      ('Partner swing; women turn around', 'turn_alone'),
+      ('Neighbor allemande right; balance', 'balance'),
+    ]) {
+      test(line, () {
+        final compound = parseFigureLines(
+          line,
+          beats: 8,
+          frontEnd: tcbFigureFrontEnd,
+          laterClausesShareLineCount: true,
+        );
+        expect(compound, hasLength(2), reason: 'the line splits on ";"');
+        final figures = [
+          ...compound,
+          testFigure(move: 'circle', params: const {'beats': 8}),
+        ];
+        final d = dance('d1', 'A', figures);
+        final row = buildProgramMatrix([d]).rows.single;
+        final later = row.beatSpansByMove.entries
+            .where((e) => e.key.startsWith(laterKey))
+            .single
+            .value;
+        expect(later, [const BeatSpan(8, 0)]);
+        expect(row.beatSpansByMove['circle'], [const BeatSpan(8, 8)]);
+        // The matrix agrees with the dance's own section math.
+        expect(deriveSections(figures, d.phraseStructure)[2].startBeat, 8);
+      });
+    }
+
+    test('a figure with no stored count keeps its move default', () {
+      // "No count given" (a Caller's Companion line with no `(N)`, say) is
+      // not a later clause: it takes its move's length rather than piling
+      // the dance up at beat 0.
+      final m = buildProgramMatrix([
+        dance('d1', 'A', [
+          testFigure(move: 'do_si_do', params: const {}),
+          testFigure(move: 'balance', params: const {'beats': 8}),
+          testFigure(move: 'circle', params: const {}),
+        ]),
+      ]);
+      final spans = m.rows.single.beatSpansByMove;
+      expect(spans['do_si_do'], [const BeatSpan(0, 8)]);
+      expect(spans['balance'], [const BeatSpan(8, 8)]);
+      expect(spans['circle']!.single.start, 16);
+    });
+  });
+
   group('isCollision — exact-beat mode (issue #962, the default)', () {
     Figure fig(String id, int beats) =>
         testFigure(move: id, params: {'beats': beats});
