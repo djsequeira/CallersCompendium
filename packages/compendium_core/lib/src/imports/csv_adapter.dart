@@ -7,6 +7,8 @@ import 'package:meta/meta.dart';
 import '../csv/csv_name_list.dart';
 import '../csv/csv_reader.dart';
 import '../csv/csv_writer.dart' show guardCsvFormula;
+import '../dialect/canonicalize.dart' show canonicalizeText;
+import '../dialect/dialects_by_form.dart';
 import '../model/custom_field.dart';
 import '../model/dance.dart';
 import '../model/enums.dart';
@@ -19,7 +21,10 @@ import '../storage/shareable_text.dart' show normalizeShareableText;
 import '../taxonomy/param_types.dart' show ParamKind, ParamSpec;
 import 'author_tokenizer.dart';
 import 'callersbox_figure_dialect.dart' show splitTopLevel;
-import 'ecd_bars.dart' show ecdBeatsPerBar;
+import 'ecd_bars.dart' show ecdBarCount, ecdBeatsPerBar;
+import 'ecd_figure_parser.dart'
+    show ecdRingDancers, parseEcdFigureLine, recognizeEcdLine;
+import 'figure_text_scrub.dart' show scrubFigureText;
 import 'figure_front_end_fan_out.dart';
 import 'free_text_entry.dart' show maxFreeTextEntryLength;
 import 'raw_record.dart';
@@ -176,6 +181,7 @@ class CsvValueVocabulary {
     this.beatWords = const {},
     this.barWords = const {},
     this.levels = const {},
+    this.dialects,
   });
 
   final Map<String, DanceForm> forms;
@@ -193,6 +199,13 @@ class CsvValueVocabulary {
   /// (`beats`, `schläge`…), so this app's own export in any language reads
   /// back: `(16 beats)`.
   final Set<String> beatWords;
+
+  /// The dialect each form's figures are worded in, as this app's export
+  /// writes them in the importing caller's active dialect. A figure line that
+  /// does not read in full as written is read again with that dialect's role
+  /// words ([canonicalizeText]): `follows chain` in a Leads/Follows export is
+  /// a `role2s` chain. Null reads lines as written only.
+  final DialectsByForm? dialects;
 
   /// The words the same count uses for bars (an English dance's export),
   /// folded. A count in bars is read off the line and set in beats by the
@@ -271,6 +284,11 @@ final RegExp _phraseLabel = RegExp(r'^([A-Za-z][0-9]{1,2})([:.]?)(\s+)');
 /// label, which the export writes with two spaces, and dropping a dancer would
 /// read `N2 swing` as a partner swing.
 String _withoutPhraseLabel(String line) {
+  // A named phrase played once (`A:1*8*3`) is labelled by its name alone,
+  // which the export writes with two spaces after it (`B  circle left`); with
+  // one, `A` may be the article.
+  final named = _namedPhraseLabel.firstMatch(line);
+  if (named != null) return line.substring(named.end);
   final label = _phraseLabel.firstMatch(line);
   if (label == null) return line;
   final writtenAsLabel =
@@ -283,7 +301,11 @@ String _withoutPhraseLabel(String line) {
 }
 
 /// A phrase label as the export writes one: the label and exactly two spaces.
-final RegExp _exportLabel = RegExp(r'^\s*[A-Za-z][0-9]{1,2} {2}\S');
+final RegExp _exportLabel = RegExp(r'^\s*(?:[A-Za-z][0-9]{1,2}|[ABC]) {2}\S');
+
+/// A named phrase's label alone (`A`, `B`, `C`, the names a phrase structure
+/// takes), as the export writes it: then exactly two spaces.
+final RegExp _namedPhraseLabel = RegExp(r'^[ABC] {2}(?=\S)');
 
 /// [cell]'s `;`-parts, outside brackets ([splitTopLevel]), so a hey's
 /// `(PR;WL;NR;ML)` stays whole; at every `;` when a bracket is left open,
@@ -704,9 +726,44 @@ StructuredDraft csvRowToDraft(
   final timing = danceForm == DanceForm.ecd && stated.stated
       ? BarTiming.fixed(stated.beatsPerBar)
       : null;
+  // An English row's lines are read by the ECD grammar, as an English dance
+  // reads a typed line, so `partners set` is a set, not a contra custom.
+  final english = danceForm == DanceForm.ecd
+      ? (
+          ringDancers: ecdRingDancers(
+            formation?.shape ?? offeredFormationShapes(danceForm).first,
+            detail: formation?.detail,
+          ),
+          meter: meter,
+        )
+      : null;
+  final dialect = vocab.dialects?.forForm(danceForm);
+  List<Figure> read(String text) {
+    final figures = _figuresOf(text, vocab, timing: timing, english: english);
+    if (dialect == null || !figures.any((f) => f.isCustom)) return figures;
+    // Read again in the caller's dialect, taken only when it reads in full,
+    // so a line that read as written never changes.
+    final again = _figuresOf(
+      canonicalizeText(text, dialect),
+      vocab,
+      timing: timing,
+      english: english,
+    );
+    return again.any((f) => f.isCustom) ? figures : again;
+  }
+
   final figures = <Figure>[
     for (final line in figureLines)
-      ..._withNote(_figuresOf(line.text, vocab, timing: timing), line.note),
+      ..._withNote(switch ((read(line.text), line.parts)) {
+        // A one-line cell read whole that reads with a custom reads part by
+        // part, as before. One that reads in full stays whole, though it may
+        // give fewer figures than parts: a clause read as a note (`…; face
+        // down`) is the reading the line means.
+        (final whole, final parts?) when whole.any((f) => f.isCustom) => [
+          for (final part in parts) ...read(part),
+        ],
+        (final whole, _) => whole,
+      }, line.note),
   ];
 
   final callingNotes = [...notes, ...keptNotes].join('\n\n');
@@ -793,7 +850,9 @@ Formation? _shapeOf(String value, CsvValueVocabulary vocab) {
 }
 
 /// One figure line of a cell, with the note written under it.
-typedef _FigureLine = ({String text, String? note});
+/// A figure line and its note; [parts] are the `;`-parts of a one-line cell
+/// read whole, to read instead if the whole does not read in full.
+typedef _FigureLine = ({String text, String? note, List<String>? parts});
 
 /// The figure lines in one figures cell: one per line, or the `;`-separated
 /// parts of a cell with no line breaks.
@@ -813,15 +872,28 @@ List<_FigureLine> _figureLinesOf(String cell, CsvValueVocabulary vocab) {
     // that does not read whole, which reads part by part as before.
     if (_exportLabel.hasMatch(cell) &&
         _endsWithExportCount(cell, vocab) &&
-        !_cellParts(
-          cell,
-        ).skip(1).any((part) => _phraseLabel.hasMatch(part.trimLeft())) &&
-        !_figuresOf(cell.trim(), vocab).any((f) => f.isCustom)) {
-      return [(text: cell.trim(), note: null)];
+        !_cellParts(cell).skip(1).any((part) {
+          final trimmed = part.trimLeft();
+          return _phraseLabel.hasMatch(trimmed) ||
+              _namedPhraseLabel.hasMatch(trimmed);
+        })) {
+      // Whether it reads whole is known only once the row's form and dialect
+      // are ([csvRowToDraft]'s figures), so its parts go with it.
+      return [
+        (
+          text: cell.trim(),
+          note: null,
+          parts: [
+            for (final part in _cellParts(cell))
+              if (part.trim().isNotEmpty) part.trim(),
+          ],
+        ),
+      ];
     }
     return [
       for (final part in _cellParts(cell))
-        if (part.trim().isNotEmpty) (text: part.trim(), note: null),
+        if (part.trim().isNotEmpty)
+          (text: part.trim(), note: null, parts: null),
     ];
   }
   final lines = <_FigureLine>[];
@@ -837,12 +909,16 @@ List<_FigureLine> _figureLinesOf(String cell, CsvValueVocabulary vocab) {
         !counted &&
         indent > figureIndent) {
       final figure = lines.last;
-      lines.last = (text: figure.text, note: _joinNotes(figure.note, text));
+      lines.last = (
+        text: figure.text,
+        note: _joinNotes(figure.note, text),
+        parts: null,
+      );
       continue;
     }
     figureIndent = indent;
     figureCounted = counted;
-    lines.add((text: text, note: null));
+    lines.add((text: text, note: null, parts: null));
   }
   return lines;
 }
@@ -897,12 +973,35 @@ List<Figure> _figuresOf(
   String line,
   CsvValueVocabulary vocab, {
   BarTiming? timing,
+  ({int? ringDancers, String meter})? english,
 }) {
   if (line.length > maxFreeTextEntryLength) {
     return [customFigure(line, origin: CustomOrigin.importGap)];
   }
   var text = _withoutPhraseLabel(line);
-  final counted = _clauseCountedFigures(text, vocab, timing: timing);
+  if (english != null) {
+    // An English line whose clauses state their own counts is read clause by
+    // clause, each its own line, as Caller's Companion's English import reads
+    // `(4) X (4) Y` (splitCcEcdCountedLine); a progression mark ending the
+    // line goes on its last figure.
+    var body = text.trimRight();
+    final marked = body.endsWith('¶');
+    if (marked) body = body.substring(0, body.length - 1).trimRight();
+    final clauses = splitTopLevel(body, ';');
+    if (_clausesStateOwnCounts(clauses, vocab)) {
+      final figures = [
+        for (final clause in clauses)
+          ..._figuresOf(clause, vocab, timing: timing, english: english),
+      ];
+      if (marked && figures.isNotEmpty) {
+        figures.last = figures.last.copyWith(progression: true);
+      }
+      return figures;
+    }
+  }
+  final counted = english != null
+      ? null
+      : _clauseCountedFigures(text, vocab, timing: timing);
   if (counted != null) return counted;
   var beats = 0;
   var progression = false;
@@ -940,15 +1039,77 @@ List<Figure> _figuresOf(
     text = text.trimRight();
     text = text.substring(0, text.length - 1);
   }
-  final figures = parseFigureLinesFanOut(
-    text.trim().isEmpty ? line : text,
-    beats: beats,
-    progression: progression,
-    laterClausesShareLineCount: true,
-  );
+  final read = text.trim().isEmpty ? line : text;
+  final figures = english != null
+      ? _englishFigures(
+          read,
+          beats: beats,
+          progression: progression,
+          english: english,
+        )
+      : parseFigureLinesFanOut(
+          read,
+          beats: beats,
+          progression: progression,
+          laterClausesShareLineCount: true,
+        );
   return figures.isEmpty
       ? [customFigure(line, beats: beats, origin: CustomOrigin.importGap)]
       : figures;
+}
+
+/// [text], one line of an English row, read by the ECD grammar
+/// ([parseEcdFigureLine], which reads a sequence such as `partners set and
+/// turn single`). A `;` line it keeps as one custom is read clause by clause
+/// ([recognizeEcdLine]), as the dance editor reads one, unless it has a bar
+/// range, which the editor too keeps whole. The line's count goes on its first
+/// figure and its progression mark on the last; as this import reads any
+/// counted `;` line (#2602), and unlike the editor, a later figure with no
+/// count of its own stores 0, sharing the line's count (a sequence keeps the
+/// span it is read with). Any clause that does not read keeps the whole line
+/// one custom.
+List<Figure> _englishFigures(
+  String text, {
+  required int beats,
+  required bool progression,
+  required ({int? ringDancers, String meter}) english,
+}) {
+  final whole = parseEcdFigureLine(
+    text,
+    beats: beats,
+    progression: progression,
+    ringDancers: english.ringDancers,
+    meter: english.meter,
+  );
+  final clauses = splitTopLevel(text, ';');
+  // A line with a bar range (`(1-4) partners set; (5-8) turn single`) keeps
+  // its one reading, as the editor keeps such a line whole: a clause read on
+  // its own would take its range for a note and lose the count.
+  if (whole == null ||
+      !whole.isCustom ||
+      clauses.length < 2 ||
+      ecdBarCount(text, meter: english.meter) != null ||
+      clauses.any((c) => ecdBarCount(c, meter: english.meter) != null)) {
+    return [?whole];
+  }
+  final figures = <Figure>[];
+  for (final (i, clause) in clauses.indexed) {
+    final figure = recognizeEcdLine(
+      scrubFigureText(clause),
+      beats: i == 0 ? beats : 0,
+      ringDancers: english.ringDancers,
+    );
+    if (figure == null) return [whole];
+    figures.add(
+      i > 0 && beats > 0 && !figure.params.containsKey('beats')
+          ? figure.copyWith(params: {...figure.params, 'beats': 0})
+          : figure,
+    );
+  }
+  if (progression) {
+    figures.last = figures.last.copyWith(progression: true);
+  }
+  return figures;
 }
 
 /// [text], a `;` line whose clauses state counts of their own
