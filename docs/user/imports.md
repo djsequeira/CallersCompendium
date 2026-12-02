@@ -320,7 +320,14 @@ How the values come in:
   several lines, a line that calls two figures with one count, such as
   `(8) Partner swing; cast down`, gives that count to the pair, as a Caller's
   Box line does; give each figure its own count, `Partner swing (4 beats); cast
-  down (4 beats)`, and each keeps it.
+  down (4 beats)`, and each keeps it. An English dance's count in bars, such as
+  `(2 bars)`, is read as that many bars of the meter its row's Meter column
+  states, such as `3/4`; with no meter there, or one that names several, the
+  count is left to the move's usual length, as the sheet does not say how the
+  dance's phrases count their bars. A line that
+  starts with a numbered dancer, such as `N2 swing`, keeps the dancer, unless
+  it is written as a phrase label is, with two spaces after it, a `:` or a
+  `.`.
 - **Formation** can carry a detail after a dash, as the app's own export
   writes one: `Duple minor, improper — first corners cross` comes in as that
   formation with the detail "first corners cross". A dance whose formation the

@@ -285,6 +285,15 @@ an English line such as `A1 1-8 lead up` is read with its label, because the
 label comes before a bar range; other English lines that start with a label may not be recognized, so
 leave the label off them.
 
+A contra dance copied from this app's own dance card in English,
+whose lines read `A1  partner swing; cast down (8 beats)`, comes in as the
+card meant it: the count is the line's, so two figures written on one line
+share it, and a progression mark `¶` at the end is kept. That reading applies
+to a line written the card's way (a phrase label, two spaces, and a count in
+beats at the end) when it gives one figure for each part between the `;`s.
+Any other line keeps the Move box's reading, where a count at the end of a `;`
+line is the last figure's own.
+
 As you type, the sheet shows how many figures each line gives and marks the
 lines it does not recognize. Those are still added, each as an
 [unrecognized figure](#unrecognized-figure) that keeps its text, for you to

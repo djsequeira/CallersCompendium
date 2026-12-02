@@ -198,9 +198,16 @@ list (text)**, **Copy set list**, or **Export / print PDF**, the app asks
   beneath its title gets no card.
   In the shared or copied text, the cards list figures without their beats
   (or bars, for an English dance), and each phrase label (such as *A2*) sits
-  on a line of its own above the figures that start in that phrase. A single
+  on a line of its own above the figures that start in that phrase (a figure
+  that takes no beats of its own, such as the "cast down" of an imported
+  "(8) Partner swing; cast down", is listed under the phrase of the figure
+  before it, and on its line, as on the dance's own card). A single
   dance's own **Share dance (text)** or **Copy dance** card still puts the
-  phrase label and count beside every figure.
+  phrase label and count beside every line, and writes two figures called
+  with one count on one line: `A1  partner swing; cast down (8 beats)`. A
+  figure keeps a line of its own after one with a note, a progression mark or
+  no count, and where the two would not read back as two figures (a hey or a
+  mad robin, whose wording has a comma, or an unrecognized figure).
 
 A program's [times](./programs.md#times) appear in the set list too: the
 dance's start and end beside the date, such as "7:30 PM–10:30 PM", with
@@ -396,7 +403,12 @@ fields.) Dates are written
 as a year, year-month or year-month-day, as precisely as you know them (for
 example `1951`, `1951-03` or `1951-03-14`). The figures are in one cell, one
 per line with their phrase labels, worded in your active
-[dialect](./dialects.md) exactly as the dance's text export words them.
+[dialect](./dialects.md) exactly as the dance's text export words them. Two
+figures called with one count, as an imported line such as
+`(8) Partner swing; cast down` calls them, share a line: `A1  partner swing;
+cast down (8 beats)`, so importing the file again keeps them sharing that
+count. An English dance whose phrases differ in meter has its counts in beats
+here, not in each phrase's bars, so they read back the same.
 
 The file is the same wherever you are: the columns are always separated by
 commas, and the text is UTF-8, so accented and Japanese text shows correctly.

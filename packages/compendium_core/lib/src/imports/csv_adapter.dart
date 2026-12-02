@@ -13,10 +13,13 @@ import '../model/enums.dart';
 import '../model/figure.dart';
 import '../model/formation.dart';
 import '../model/partial_date.dart';
+import '../model/bar_timing.dart' show BarTiming;
+import '../taxonomy/dance_vocabulary.dart' show dancerWords;
 import '../storage/shareable_text.dart' show normalizeShareableText;
 import '../taxonomy/param_types.dart' show ParamKind, ParamSpec;
 import 'author_tokenizer.dart';
 import 'callersbox_figure_dialect.dart' show splitTopLevel;
+import 'ecd_bars.dart' show ecdBeatsPerBar;
 import 'figure_front_end_fan_out.dart';
 import 'free_text_entry.dart' show maxFreeTextEntryLength;
 import 'raw_record.dart';
@@ -192,7 +195,9 @@ class CsvValueVocabulary {
   final Set<String> beatWords;
 
   /// The words the same count uses for bars (an English dance's export),
-  /// folded. A count in bars is read off the line but does not set beats.
+  /// folded. A count in bars is read off the line and set in beats by the
+  /// single meter the row's Meter cell states (English rows only); otherwise
+  /// it is left to the figure's default.
   final Set<String> barWords;
 
   /// The caller's configured difficulty levels, by folded name (their own
@@ -257,7 +262,40 @@ const Set<String> _tuneSeparators = {'\n', ';'};
 final RegExp _lineBreak = RegExp(r'\r\n|\r|\n');
 
 /// A leading phrase label, as this app's own export writes one (`A1  …`).
-final RegExp _phraseLabel = RegExp(r'^[A-Za-z][0-9]{1,2}[:.]?\s+');
+final RegExp _phraseLabel = RegExp(r'^([A-Za-z][0-9]{1,2})([:.]?)(\s+)');
+
+/// [line] without a leading phrase label (`A1 `, `B2: `, the export's
+/// `A1  `). A numbered dancer (`N2 swing`, `P3`, `S1`, `M1`) is not a label
+/// unless it is written as one, with a `:` or `.` or the export's two spaces:
+/// only a structure of 25 or more unnamed phrases runs to an M, N, P, S or W
+/// label, which the export writes with two spaces, and dropping a dancer would
+/// read `N2 swing` as a partner swing.
+String _withoutPhraseLabel(String line) {
+  final label = _phraseLabel.firstMatch(line);
+  if (label == null) return line;
+  final writtenAsLabel =
+      label.group(2)!.isNotEmpty || label.group(3)!.length > 1;
+  if (!writtenAsLabel &&
+      dancerWords.containsKey(label.group(1)!.toLowerCase())) {
+    return line;
+  }
+  return line.substring(label.end);
+}
+
+/// A phrase label as the export writes one: the label and exactly two spaces.
+final RegExp _exportLabel = RegExp(r'^\s*[A-Za-z][0-9]{1,2} {2}\S');
+
+/// [cell]'s `;`-parts, outside brackets ([splitTopLevel]), so a hey's
+/// `(PR;WL;NR;ML)` stays whole; at every `;` when a bracket is left open,
+/// which would otherwise hide the rest of the cell in one part.
+List<String> _cellParts(String cell) {
+  var depth = 0;
+  for (final c in cell.split('')) {
+    if (c == '(' || c == '[') depth++;
+    if ((c == ')' || c == ']') && depth > 0) depth--;
+  }
+  return depth == 0 ? splitTopLevel(cell, ';') : cell.split(';');
+}
 
 /// A leading beat count in brackets, as Caller's Companion writes one: `(8)`.
 final RegExp _leadingBeats = RegExp(r'^\(\s*(\d{1,4})\s*\)\s*');
@@ -657,9 +695,18 @@ StructuredDraft csvRowToDraft(
   for (final phrase in phraseLines.keys.toList()..sort()) {
     figureLines.addAll(phraseLines[phrase]!);
   }
+  // A count in bars is read in beats only by a meter the row states, one
+  // bar length throughout (an English dance's `3/4`, `6/8`). The sheet holds
+  // no phrase structure, which the export counted the bars by where there is
+  // no meter, or where its phrases differ in meter, so without one stated
+  // here the count is left to the figure's default rather than guessed.
+  final stated = ecdBeatsPerBar(meter);
+  final timing = danceForm == DanceForm.ecd && stated.stated
+      ? BarTiming.fixed(stated.beatsPerBar)
+      : null;
   final figures = <Figure>[
     for (final line in figureLines)
-      ..._withNote(_figuresOf(line.text, vocab), line.note),
+      ..._withNote(_figuresOf(line.text, vocab, timing: timing), line.note),
   ];
 
   final callingNotes = [...notes, ...keptNotes].join('\n\n');
@@ -760,8 +807,20 @@ typedef _FigureLine = ({String text, String? note});
 /// both.
 List<_FigureLine> _figureLinesOf(String cell, CsvValueVocabulary vocab) {
   if (!cell.contains('\n') && !cell.contains('\r')) {
+    // The export's own line (`A1  partner swing; cast down (8 beats)`, a
+    // dance whose figures are that one line) is read whole, so its count is
+    // the line's (#2602); not several labelled lines joined by `;`, nor a line
+    // that does not read whole, which reads part by part as before.
+    if (_exportLabel.hasMatch(cell) &&
+        _endsWithExportCount(cell, vocab) &&
+        !_cellParts(
+          cell,
+        ).skip(1).any((part) => _phraseLabel.hasMatch(part.trimLeft())) &&
+        !_figuresOf(cell.trim(), vocab).any((f) => f.isCustom)) {
+      return [(text: cell.trim(), note: null)];
+    }
     return [
-      for (final part in cell.split(';'))
+      for (final part in _cellParts(cell))
         if (part.trim().isNotEmpty) (text: part.trim(), note: null),
     ];
   }
@@ -834,12 +893,16 @@ String _joinNotes(String? earlier, String note) =>
 /// store 0 (`laterClausesShareLineCount`, #2602). A line whose clauses state
 /// counts of their own keeps each on its clause's figure, where the fan-out
 /// reads one plain figure per clause ([_clauseCountedFigures]).
-List<Figure> _figuresOf(String line, CsvValueVocabulary vocab) {
+List<Figure> _figuresOf(
+  String line,
+  CsvValueVocabulary vocab, {
+  BarTiming? timing,
+}) {
   if (line.length > maxFreeTextEntryLength) {
     return [customFigure(line, origin: CustomOrigin.importGap)];
   }
-  var text = line.replaceFirst(_phraseLabel, '');
-  final counted = _clauseCountedFigures(text, vocab);
+  var text = _withoutPhraseLabel(line);
+  final counted = _clauseCountedFigures(text, vocab, timing: timing);
   if (counted != null) return counted;
   var beats = 0;
   var progression = false;
@@ -862,8 +925,14 @@ List<Figure> _figuresOf(String line, CsvValueVocabulary vocab) {
   // Only a count in beats or bars (this app's own export) is read off; any
   // other trailing bracket, `(3 places)`, is part of the figure.
   if (trail != null && (isBeats || isBars)) {
-    // A count in bars is left to the figure's default, rather than guessed.
-    if (isBeats) beats = count;
+    // A count in bars is read in beats by the row's stated meter; one it
+    // cannot be read by is left to the line's leading count, or the figure's
+    // default.
+    if (isBeats) {
+      beats = count;
+    } else {
+      beats = _barsAsBeats(_halfBars(trail.group(1)!), timing) ?? beats;
+    }
     progression = trail.group(3) != null;
     text = text.substring(0, trail.start);
   } else if (text.trimRight().endsWith('¶')) {
@@ -891,15 +960,22 @@ List<Figure> _figuresOf(String line, CsvValueVocabulary vocab) {
 /// Only a count leading the first clause is the line's, which a later clause
 /// with no count of its own shares (it stores 0), as in `(8) Partner swing;
 /// cast down`; one ending the first clause is that clause's own, so the
-/// others are given none. A clause counted in bars is given none, its count
-/// left in its text, where the fan-out keeps it as a note.
+/// others are given none. A clause counted in bars is read in beats by the
+/// row's stated meter ([_barsAsBeats]); where it cannot be (no meter, or one
+/// naming several, a contra, a half bar that is not a whole number of beats, or
+/// a count out of range) it is given none, its count left in its text, where
+/// the fan-out keeps it as a note.
 ///
 /// That needs one figure per clause (a custom keeps its whole line as one), and
 /// every count within the beats range: any other line (a clause kept as a
 /// note, a walk-forward fold into one figure, a `||` line, which is one
 /// container, a count over 64) is `null` too, so it reads exactly as it did
 /// before #2602's follow-ups. A trailing progression mark is the line's.
-List<Figure>? _clauseCountedFigures(String text, CsvValueVocabulary vocab) {
+List<Figure>? _clauseCountedFigures(
+  String text,
+  CsvValueVocabulary vocab, {
+  BarTiming? timing,
+}) {
   var body = text.trimRight();
   final progression = body.endsWith('¶');
   if (progression) body = body.substring(0, body.length - 1).trimRight();
@@ -910,11 +986,14 @@ List<Figure>? _clauseCountedFigures(String text, CsvValueVocabulary vocab) {
   final rests = <String>[];
   for (final clause in clauses) {
     final count = _clauseCount(clause, vocab);
-    final beats = count?.beats;
+    var beats = count?.beats;
+    if (count?.halfBars case final halfBars?) {
+      beats = _barsAsBeats(halfBars, timing);
+    }
     final own = beats != null && beats > 0;
     if (own && !_beatsSpec.validate(beats)) return null;
     counts.add(own ? beats : null);
-    inBars.add(count != null && beats == null);
+    inBars.add(count != null && !own && count.halfBars != null);
     rests.add(own ? count!.rest : clause);
   }
   final lineBeats = _leadingBeats.hasMatch(clauses.first)
@@ -946,8 +1025,8 @@ const ParamSpec _beatsSpec = ParamSpec(ParamKind.beats, defaultValue: 8);
 
 /// The count [clause] states, leading (`(8) …`) or trailing (`… (8 beats)`,
 /// `… (2 bars)`), with the rest of the clause: `beats` is null for a count in
-/// bars. Null when the clause states none.
-({int? beats, String rest})? _clauseCount(
+/// bars, which `halfBars` holds instead. Null when the clause states none.
+({int? beats, int? halfBars, String rest})? _clauseCount(
   String clause,
   CsvValueVocabulary vocab,
 ) {
@@ -955,6 +1034,7 @@ const ParamSpec _beatsSpec = ParamSpec(ParamKind.beats, defaultValue: 8);
   if (lead != null) {
     return (
       beats: int.parse(lead.group(1)!),
+      halfBars: null,
       rest: clause.substring(lead.end).trim(),
     );
   }
@@ -967,8 +1047,26 @@ const ParamSpec _beatsSpec = ParamSpec(ParamKind.beats, defaultValue: 8);
       vocab.beatWords.contains(unit) || unit == 'beat' || unit == 'beats';
   return (
     beats: isBeats ? int.parse(trail.group(1)!) : null,
+    halfBars: isBeats ? null : _halfBars(trail.group(1)!),
     rest: clause.substring(0, trail.start).trim(),
   );
+}
+
+/// A count of bars as written (`2`, `1½`, `½`) in half bars.
+int _halfBars(String count) {
+  final half = count.endsWith('½');
+  final whole = half ? count.substring(0, count.length - 1) : count;
+  return (whole.isEmpty ? 0 : int.parse(whole)) * 2 + (half ? 1 : 0);
+}
+
+/// [halfBars] in beats, by [timing] (the row's stated meter, see
+/// [csvRowToDraft]'s figures); null when the row states none, the bars are not
+/// a whole number of beats, or the beats are outside the beats range.
+int? _barsAsBeats(int halfBars, BarTiming? timing) {
+  final beats = timing?.beatsForHalfBars(0, halfBars);
+  return beats != null && beats > 0 && _beatsSpec.validate(beats)
+      ? beats
+      : null;
 }
 
 /// Whether [clauses] (two or more, none empty) state counts of their own: a
