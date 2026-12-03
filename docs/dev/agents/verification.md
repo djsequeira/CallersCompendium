@@ -169,17 +169,37 @@ suite step runs.
   on a `skip` and not on an `omit`.
 - **Everything runs, and whole,** with `--all`; when the change cannot be told
   (no `origin/main`, or no merge base because a shallow clone ends before the
-  branch point); and when nothing differs at all. For the last two, the first
-  line of the run says which applied.
+  branch point); when nothing differs at all; and when the change is to what
+  does the scoping: `tools/preflight.py`, `tools/ci/select_dart_tests.py` or
+  `tools/ci/classify_changes.py`. For the last three, the first line of the
+  run says which applied.
 - `--only` runs the steps it names whatever changed. A suite among them still
-  runs in part when a default run would have run it in part; `--only app-tests
-  --all` runs it whole. `--fast` runs the Python gates and asks git nothing.
+  runs in part when a default run would have run it in part, and whole when a
+  default run would have run every step: beside a change to one of the three
+  scoping files, `--only app-tests` is the whole app suite. `--only app-tests
+  --all` runs it whole in any case. `--fast` runs the Python gates and asks
+  git nothing.
 
 A green default run is evidence for the steps and the test files it ran. Its
 `omit` and `note` lines are the list of what it is not evidence for, and
 `--list` prints them without running anything. Reach for `--all` when the
 change is to `compendium_core` and its effect on the app or the server is the
 point of it: a wire-model default, a registry entry, a schema bump.
+
+A change to the tooling itself is checked with every step. The maintainer was
+asked which run a session should follow, with the recommendation "the scoped
+run, with `--all` when a change touches the tooling itself", and answered
+"Correct" (the pull request that added this paragraph quotes the exchange).
+Three things here are the authoring session's and not theirs: the reason (a
+scoped run made by a changed scoper is no evidence for what it left out); the
+reading of "the tooling" as the three files that decide what a run leaves
+out, `tools/preflight.py`, `tools/ci/select_dart_tests.py` and
+`tools/ci/classify_changes.py`; and having preflight apply the rule itself,
+as `SCOPING_TOOLS`, where it was first left to whoever ran it. The cost is
+that a one-line edit to any of the three makes the default run a whole one;
+`--fast` stays the quick loop while editing them, and runs their own tests. A
+change to any other script a run depends on is scoped like any other change,
+and takes an explicit `--all` when what the run leaves out is the point.
 
 ## One preflight per change, run by the session that owns the change
 
@@ -205,7 +225,8 @@ Queueing is the fallback, not the plan. Divide the work so it is not needed:
 - Never run a whole-disk search (`find / …`) next to a gate run. One at 06:45 on
   2026-09-22 was reaped alongside two preflights.
 
-`PREFLIGHT_TEST_JOBS` overrides the Flutter test concurrency (default: half the
-cores, capped at 4) when a host has more or less memory to spare. `--no-lock`
+`PREFLIGHT_TEST_JOBS` overrides how many test processes the core and app suites
+run (default: one per CPU the host reports, capped at 4) when a host has more
+or less memory to spare. `--no-lock`
 runs the toolchain steps without the machine-wide lock; use it when you know
 nothing else is running, not to jump a queue.

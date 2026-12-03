@@ -228,10 +228,17 @@ def test_an_unwritable_log_does_not_hide_the_failure() -> None:
     assert "could not be written" in detail, detail
 
 
-def test_default_test_jobs_halve_cores_capped_at_four() -> None:
+def test_default_test_jobs_are_one_per_cpu_capped_at_four() -> None:
+    """The cap is what bounds memory; below it, a CPU left idle is time lost.
+    Half the CPUs gave a 4-CPU host two test processes; with four its suites
+    took a quarter to two fifths less time over two measurements, for much the
+    same lowest available memory."""
     assert preflight.test_jobs({}, 16) == 4
     assert preflight.test_jobs({}, 8) == 4
-    assert preflight.test_jobs({}, 4) == 2
+    assert preflight.test_jobs({}, 5) == 4
+    assert preflight.test_jobs({}, 4) == 4
+    assert preflight.test_jobs({}, 3) == 3
+    assert preflight.test_jobs({}, 2) == 2
     assert preflight.test_jobs({}, 1) == 1
     assert preflight.test_jobs({}, None) == 4
 
@@ -254,7 +261,10 @@ def test_app_tests_cap_flutter_test_concurrency() -> None:
     # `flutter test --concurrency=N --coverage`.
     assert "tools/ci/run_app_tests_with_coverage.py" in " ".join(command)
     assert command[command.index("-j") + 1] == str(preflight.TEST_JOBS)
-    assert preflight.TEST_JOBS <= preflight.MAX_TEST_JOBS
+    # The step runs what `test_jobs` chose, which is what holds the default to
+    # the cap. Not `TEST_JOBS <= MAX_TEST_JOBS`: `PREFLIGHT_TEST_JOBS` may ask
+    # for more, and that is the choice of whoever set it, not a failure here.
+    assert preflight.TEST_JOBS == preflight.test_jobs(os.environ, os.cpu_count())
 
 
 def test_workflow_app_tests_pass_explicit_jobs() -> None:
@@ -441,6 +451,83 @@ def test_an_unknown_change_runs_every_step() -> None:
             code, output = invoke()
     assert code == 1 and "FAIL core-step" in output, output
     assert "every step: cannot tell what changed (git merge-base: fatal: bad ref)" in output
+
+
+def test_a_change_to_what_scopes_the_run_runs_every_step() -> None:
+    """A run scoped by a changed scoper is no evidence for what it leaves out.
+    The change that made the test default one process per CPU was to
+    `tools/preflight.py`, and a default run on it ran no suite at all, so
+    nothing but an explicit `--all` exercised the new default."""
+    scoping = (
+        b"tools/preflight.py",
+        b"tools/ci/select_dart_tests.py",
+        b"tools/ci/classify_changes.py",
+    )
+    for path in scoping:
+        with steps_for_test(scoped_step(preflight.CORE), scoped_step(preflight.APP, NOOP)):
+            with changes_for_test((b"docs/dev/README.md", path)):
+                code, output = invoke()
+        assert code == 1 and "FAIL core-step" in output, (path, output)
+        assert "ok   app-step" in output, (path, output)
+        assert f"every step: {os.fsdecode(path)} changed" in output, (path, output)
+    assert preflight.SCOPING_TOOLS == frozenset(scoping)
+    # The first line names every one that changed.
+    with steps_for_test(scoped_step(preflight.CORE, NOOP)):
+        with changes_for_test((scoping[0], b"docs/dev/README.md", scoping[2])):
+            code, output = invoke()
+    assert code == 0, output
+    assert (
+        "every step: tools/ci/classify_changes.py, tools/preflight.py changed"
+    ) in output, output
+    # A suite named with `--only` runs whole as well: what would have chosen
+    # its test files is what changed. Without the tool's change it runs in
+    # part (test_only_runs_a_named_suite_as_a_default_run_would_have).
+    with tree_for_test() as log, steps_for_test(suite_step(log)):
+        with changes_for_test(HOME_CHANGE + (scoping[1],)):
+            code, output = invoke("--only", "app-tests")
+        assert code == 0 and ran(log) == ["whole checkout"], (output, ran(log))
+    assert "every step: tools/ci/select_dart_tests.py changed" in output, output
+    # Controls: another gate's script under tools/, a file of the same name
+    # elsewhere, and the name in another case each leave the suites out.
+    for other in (
+        b"tools/ci/check_sync_invariants.py",
+        b"tools/ci/preflight.py",
+        b"tools/Preflight.py",
+    ):
+        with steps_for_test(scoped_step(preflight.CORE)):
+            with changes_for_test((other,)):
+                code, output = invoke()
+        assert code == 0, (other, output)
+        assert f"omit core-step        {preflight.NOT_ROUTED}" in output, (other, output)
+
+
+def test_scoping_tools_are_every_tool_a_run_loads() -> None:
+    """SCOPING_TOOLS is a list someone has to keep. Code that decides what a
+    run leaves out, moved into a module of its own, would be a scoper whose
+    changes got a scoped run. So the list is every file under `tools/` that
+    importing preflight loads: a module added to those fails here until it is
+    listed, whether or not it scopes anything."""
+    listing = subprocess.run(
+        [
+            sys.executable,
+            "-B",
+            "-c",
+            "import os, sys\n"
+            "tools = os.path.join(os.path.realpath(sys.argv[1]), 'tools')\n"
+            "sys.path.insert(0, tools)\n"
+            "import preflight\n"
+            "for module in list(sys.modules.values()):\n"
+            "    path = os.path.realpath(getattr(module, '__file__', None) or os.sep)\n"
+            "    if path.startswith(tools + os.sep):\n"
+            "        print(os.path.relpath(path, os.path.dirname(tools)).replace(os.sep, '/'))\n",
+            str(ROOT),
+        ],
+        capture_output=True,
+        text=True,
+        check=True,
+    )
+    loaded = frozenset(os.fsencode(line) for line in listing.stdout.split())
+    assert loaded == preflight.SCOPING_TOOLS, sorted(loaded ^ preflight.SCOPING_TOOLS)
 
 
 def test_no_change_at_all_runs_every_step() -> None:
@@ -635,7 +722,9 @@ def test_markdown_inside_a_package_is_an_input_beside_any_other_change() -> None
     guide = b"app/assets/docs/user/settings.md"
     for change in (
         HOME_CHANGE + (guide,),
-        (guide, b"tools/preflight.py"),
+        # Not Markdown and no package's. Not one of SCOPING_TOOLS either: a
+        # change to those runs every step whatever came with it.
+        (guide, b"tools/ci/check_sync_invariants.py"),
         (b"app/README.md",) + HOME_CHANGE,
         # What is not Markdown may be compendium_core's: the app suite is then
         # not one left to CI, since an input of its own changed.

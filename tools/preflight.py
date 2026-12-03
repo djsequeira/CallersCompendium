@@ -40,8 +40,9 @@ they run for their own inputs.
 A step left out prints `omit` and its reason, and counts as neither passed nor
 skipped; a suite run in part says how many of its test files ran. `--all` turns
 all of this off and runs every step whole, as does a run that cannot tell what
-changed (no `origin/main`, no merge base in a shallow clone) or finds no change
-at all. `--base REF` compares against another ref. `--only` runs the steps it
+changed (no `origin/main`, no merge base in a shallow clone), finds no change
+at all, or finds a change to what does the scoping (this file, the test-file
+selector, CI's classifier). `--base REF` compares against another ref. `--only` runs the steps it
 names whatever changed; a suite among them still runs in part when a default
 run would run it in part, unless `--all` is given too.
 
@@ -107,13 +108,26 @@ FAIL_TAIL_LINES = 12
 TOOLCHAIN_LOCK = Path(tempfile.gettempdir()) / "callers-compendium-preflight.lock"
 LOCK_POLL_SECONDS = 2.0
 
-# Half the cores, capped at 4. `flutter test` otherwise defaults to
-# `numberOfProcessors / 2` test processes -- 8 here -- and each holds a full
-# engine: measured 5.1 GB peak at 8 against 3.3 GB at 4, for 196s against
-# 208-235s over three capped runs. Half a minute is worth 1.8 GB on a host whose
-# spare commit is ~5 GB. CI pins its own concurrency (`-j 4` on the app test
-# wrapper, `--concurrency=4` / `-j 4` on the other test commands, enforced by
-# test_preflight.py), so this cap does not reach it.
+# One test process per CPU the host reports (`os.cpu_count()`, which counts
+# hardware threads), capped at 4.
+#
+# The cap is what bounds memory. `flutter test` otherwise defaults to
+# `numberOfProcessors / 2` test processes -- 8 on the 16-thread host this was
+# measured on -- and each holds a full engine: 5.1 GB peak at 8 against 3.3 GB
+# at 4, for 196s against 208-235s over three capped runs. Half a minute is
+# worth 1.8 GB on a host whose spare commit is ~5 GB.
+#
+# Below the cap every CPU gets a process. Half of them, which this used to
+# be, gave a 4-core host 2. Measured twice on one (15 GB, one thread per
+# core): 4 was the fastest of 2, 3 and 4 both times, taking 24% to 35% less
+# time than 2 for part of the app suite and 36% to 40% less for the core
+# suite, and the lowest available memory stayed within 0.4 GB (incidents.md,
+# "A full preflight took 47 minutes"). No host with another CPU count below 8
+# was measured.
+#
+# CI pins its own concurrency (`-j 4` on the app test wrapper,
+# `--concurrency=4` / `-j 4` on the other test commands, enforced by
+# test_preflight.py), so neither rule reaches it.
 MAX_TEST_JOBS = 4
 TEST_JOBS_ENV = "PREFLIGHT_TEST_JOBS"
 
@@ -137,6 +151,20 @@ CORE_PREFIX = b"packages/compendium_core/"
 # suites one path selects. It is no path of this repository, and selects none.
 NOT_MARKDOWN = b"<a change that is not Markdown>"
 DEFAULT_BASE = "origin/main"
+# What decides which steps and test files a default run leaves out. A run
+# scoped by a changed one of these is no evidence for what it left out, so a
+# change to any of them runs every step, whole. The maintainer's rule is
+# `--all` for a change to the tooling itself (verification.md, "What a default
+# run selects"); which files that means is this list's reading of it: every
+# file under `tools/` that importing this one loads, which
+# `tools/test_preflight.py` holds it to.
+SCOPING_TOOLS = frozenset(
+    {
+        b"tools/preflight.py",
+        b"tools/ci/select_dart_tests.py",
+        b"tools/ci/classify_changes.py",
+    }
+)
 
 # The workspace's packages (the root pubspec's `workspace:` list, which
 # test_preflight.py holds this to). Their Dart files are the import graph a
@@ -203,7 +231,9 @@ class Step:
 
 
 def test_jobs(environ: Mapping[str, str], cpu_count: int | None) -> int:
-    """Concurrency for the Flutter test step: see MAX_TEST_JOBS.
+    """Concurrency for the core and app test steps: see MAX_TEST_JOBS.
+
+    A host that cannot say how many cores it has gets the cap.
 
     Raises ValueError for an unusable override rather than falling back to the
     default: a typo in the variable that is there to bound memory should say so,
@@ -218,7 +248,7 @@ def test_jobs(environ: Mapping[str, str], cpu_count: int | None) -> int:
         if jobs < 1:
             raise ValueError(f"{TEST_JOBS_ENV}={override!r} must be at least 1")
         return jobs
-    return max(1, min(MAX_TEST_JOBS, (cpu_count or 2 * MAX_TEST_JOBS) // 2))
+    return max(1, min(MAX_TEST_JOBS, cpu_count or MAX_TEST_JOBS))
 
 
 try:
@@ -1041,11 +1071,13 @@ def plan(steps: Sequence[Step], base_ref: str, named: bool = False) -> Plan:
     empty one is treated like an unknown one, as `classify_changes.py` refuses
     to skip validation for a pull request with no changed paths: a tree
     identical to its branch point is someone checking the toolchain or `main`
-    itself.
+    itself. So is a change to one of SCOPING_TOOLS: what would scope the run
+    is what changed.
 
     `named` is a run whose steps were chosen with `--only`. None of them is
     left out for the change not routing to it, and a suite the change does not
-    route to runs whole; one it does route to runs in part as it would have.
+    route to runs whole; one it does route to runs in part as it would have,
+    which after a change to one of SCOPING_TOOLS is whole as well.
     """
     try:
         base, paths = changed_paths(base_ref)
@@ -1053,6 +1085,12 @@ def plan(steps: Sequence[Step], base_ref: str, named: bool = False) -> Plan:
         return Plan(f"every step: cannot tell what changed ({error})")
     if not paths:
         return Plan(f"every step: nothing differs from {base_ref} at {base[:10]}")
+    scoping = sorted(os.fsdecode(path) for path in paths if path in SCOPING_TOOLS)
+    if scoping:
+        return Plan(
+            f"every step: {', '.join(scoping)} changed, and a run scoped by what "
+            "changed is no evidence for the steps it leaves out"
+        )
     here, ci_only = scopes_for(paths)
     omitted = {
         step.name: LEFT_TO_CI if step.scope in ci_only else NOT_ROUTED
