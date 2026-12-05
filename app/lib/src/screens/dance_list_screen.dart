@@ -143,8 +143,11 @@ class DanceListScreen extends StatefulWidget {
   /// control navigation. Null ⇒ use the standard [Navigator.push] route.
   final void Function(String danceId)? onSelectDance;
 
-  /// Called with the id of a newly created dance after a successful save in
-  /// split-pane mode. Null ⇒ has no effect (narrow mode or standalone use).
+  /// Called with the id of a newly created dance after a successful save, so
+  /// the owning shell can make it the active dance as its layout expects
+  /// (selected in the split pane, or its detail page pushed). Null ⇒ the list
+  /// pushes the new dance's detail page itself, as a row tap does (standalone
+  /// use).
   final void Function(String danceId)? onNewDance;
 
   /// Id of the currently selected dance for row highlighting in split-pane
@@ -3226,15 +3229,45 @@ class _DanceListScreenState extends State<DanceListScreen>
     return true;
   }
 
+  /// Opens the new-dance editor and, once the dance is saved, makes it the
+  /// active dance: an owner's [onNewDance] decides how; without one
+  /// (standalone use) the list opens its detail page, as tapping its row
+  /// would. Cancelling the editor changes nothing.
+  ///
+  /// [onNewDance] is taken before the editor opens and called even if this
+  /// list has gone meanwhile, so the saved dance still lands. The owner decides
+  /// where, and can outlive the list: a split pane showing an embedded view
+  /// (custom fields, say) swaps the list out for that view when it narrows,
+  /// which can happen before the editor's route covers it.
   Future<void> _openNewDance() async {
+    final onNewDance = widget.onNewDance;
     // No explicit reload is needed here, and the reason is the stream rather
     // than the broadcast: a save writes `dances`, which this list watches, so
-    // the row and the derived author filter arrive on their own. The editor
+    // the row and the derived author filter arrive on their own.
     final id = await Navigator.of(context).push<String>(
       MaterialPageRoute(builder: (_) => const DanceEditorScreen()),
     );
-    if (!mounted || id == null) return;
-    widget.onNewDance?.call(id);
+    if (id == null) return;
+    if (onNewDance != null) {
+      onNewDance(id);
+    } else if (mounted) {
+      await _pushDanceDetail(id);
+    }
+  }
+
+  /// Pushes [danceId]'s detail page, as a row tap does outside the split pane.
+  /// The page pops with true when it deletes the dance, and the list then
+  /// loads again so the deleted row cannot linger.
+  Future<void> _pushDanceDetail(String danceId) async {
+    final deleted = await Navigator.of(context).push<bool>(
+      MaterialPageRoute(
+        builder: (_) => DanceDetailScreen(
+          danceId: danceId,
+          onReimport: _beginReimportRoute,
+        ),
+      ),
+    );
+    if (mounted && deleted == true) await _boot();
   }
 
   Future<void> _openCustomFields() async {
@@ -4259,20 +4292,7 @@ class _DanceListScreenState extends State<DanceListScreen>
           ? () => _toggleSelected(entry.dance.id)
           : widget.onSelectDance != null
           ? () => widget.onSelectDance!(entry.dance.id)
-          : () async {
-              // DanceDetailScreen pops with true when a dance is deleted
-              // so the Collection can reload and remove the stale row.
-              // The detail screen broadcasts the undo itself — but that
-              final deleted = await Navigator.of(context).push<bool>(
-                MaterialPageRoute(
-                  builder: (_) => DanceDetailScreen(
-                    danceId: entry.dance.id,
-                    onReimport: _beginReimportRoute,
-                  ),
-                ),
-              );
-              if (mounted && deleted == true) await _boot();
-            },
+          : () => _pushDanceDetail(entry.dance.id),
     );
     // Swipe-to-delete is disabled while selecting to avoid gesture
     // conflicts with tap-to-toggle.

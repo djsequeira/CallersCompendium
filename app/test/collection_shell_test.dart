@@ -114,6 +114,7 @@ Future<void> _pumpShell(
   List<ImportSource>? importSources,
   PublishedCollectionService? publishedCollectionService,
   CallersBoxOnline? callersBoxOnline,
+  CollectionCommands? commands,
 }) async {
   tester.view.physicalSize = size;
   tester.view.devicePixelRatio = 1.0;
@@ -137,6 +138,7 @@ Future<void> _pumpShell(
         importSources: importSources,
         publishedCollectionService: publishedCollectionService,
         callersBoxOnline: callersBoxOnline,
+        commands: commands,
       ),
     ),
   );
@@ -204,6 +206,90 @@ void main() {
       expect(find.byType(DanceListScreen), findsOneWidget);
       expect(find.text('Delete Narrow'), findsNothing);
       expect(find.text('Stay Narrow'), findsOneWidget);
+    });
+
+    testWidgets('saving a new dance opens its detail page', (tester) async {
+      final repos = openTestRepositories();
+
+      await _pumpShell(tester, repos, size: const Size(600, 900));
+      await tester.pumpAndSettle();
+
+      await tester.tap(
+        find.byKey(const ValueKey('collection-empty-new-dance')),
+      );
+      await tester.pumpAndSettle();
+      expect(find.byType(DanceEditorScreen), findsOneWidget);
+
+      await tester.enterText(
+        find.byKey(const ValueKey('title-field')),
+        'Saved On A Phone',
+      );
+      await tester.tap(find.byKey(const ValueKey('save-dance')));
+      await tester.pumpAndSettle();
+
+      // The editor closed onto the new dance's own page, not the list.
+      expect(find.byType(DanceEditorScreen), findsNothing);
+      final saved = (await repos.dances.listAll()).single;
+      final detail = tester.widget<DanceDetailScreen>(
+        find.byType(DanceDetailScreen),
+      );
+      expect(detail.danceId, saved.id);
+
+      // Back goes to the list, which now holds the dance.
+      await tester.pageBack();
+      await tester.pumpAndSettle();
+      expect(find.byType(DanceDetailScreen), findsNothing);
+      expect(find.byType(DanceListScreen), findsOneWidget);
+      expect(find.text('Saved On A Phone'), findsOneWidget);
+    });
+
+    testWidgets('cancelling the new-dance editor returns to the list', (
+      tester,
+    ) async {
+      final repos = openTestRepositories();
+      await repos.dances.create(_dance(id: 'd1', title: 'Existing Dance'));
+
+      await _pumpShell(tester, repos, size: const Size(600, 900));
+      await tester.pumpAndSettle();
+
+      await tester.tap(find.byKey(const ValueKey('new-dance')));
+      await tester.pumpAndSettle();
+      expect(find.byType(DanceEditorScreen), findsOneWidget);
+
+      await tester.pageBack();
+      await tester.pumpAndSettle();
+
+      expect(find.byType(DanceEditorScreen), findsNothing);
+      expect(find.byType(DanceDetailScreen), findsNothing);
+      expect(find.byType(DanceListScreen), findsOneWidget);
+    });
+
+    testWidgets('saving an edit returns to the edited dance', (tester) async {
+      final repos = openTestRepositories();
+      await repos.dances.create(_dance(id: 'd1', title: 'Before Edit'));
+
+      await _pumpShell(tester, repos, size: const Size(600, 900));
+      await tester.pumpAndSettle();
+
+      await tester.tap(find.text('Before Edit'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const ValueKey('edit-dance')));
+      await tester.pumpAndSettle();
+      expect(find.byType(DanceEditorScreen), findsOneWidget);
+
+      await tester.enterText(
+        find.byKey(const ValueKey('title-field')),
+        'After Edit',
+      );
+      await tester.tap(find.byKey(const ValueKey('save-dance')));
+      await tester.pumpAndSettle();
+
+      expect(find.byType(DanceEditorScreen), findsNothing);
+      final detail = tester.widget<DanceDetailScreen>(
+        find.byType(DanceDetailScreen),
+      );
+      expect(detail.danceId, 'd1');
+      expect(find.text('After Edit'), findsWidgets);
     });
 
     testWidgets('custom fields and dance trash remain full-screen routes', (
@@ -481,6 +567,129 @@ void main() {
       );
     });
 
+    testWidgets('keyboard New dance over a narrow embedded view opens the '
+        'saved dance', (tester) async {
+      final repos = openTestRepositories();
+      final commands = CollectionCommands();
+
+      await _pumpShell(
+        tester,
+        repos,
+        size: const Size(1400, 900),
+        commands: commands,
+      );
+      await tester.pumpAndSettle();
+
+      // Custom fields stays mounted in place of the list once narrow, so the
+      // list is not there to open the editor (the shell's fallback path).
+      await tester.tap(find.byKey(const ValueKey('collection-more-actions')));
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const ValueKey('manage-custom-fields')));
+      await tester.pumpAndSettle();
+      tester.view.physicalSize = const Size(800, 900);
+      await tester.pumpAndSettle();
+      expect(find.byType(DanceListScreen), findsNothing);
+
+      expect(commands.newDance(), isTrue);
+      await tester.pumpAndSettle();
+      expect(find.byType(DanceEditorScreen), findsOneWidget);
+      await tester.enterText(
+        find.byKey(const ValueKey('title-field')),
+        'From The Keyboard',
+      );
+      await tester.tap(find.byKey(const ValueKey('save-dance')));
+      await tester.pumpAndSettle();
+
+      expect(find.byType(DanceEditorScreen), findsNothing);
+      final saved = (await repos.dances.listAll()).single;
+      expect(
+        tester
+            .widget<DanceDetailScreen>(find.byType(DanceDetailScreen))
+            .danceId,
+        saved.id,
+      );
+
+      // Back returns to the embedded view the editor opened over.
+      await tester.pageBack();
+      await tester.pumpAndSettle();
+      expect(find.byType(DanceDetailScreen), findsNothing);
+      expect(find.byKey(const ValueKey('custom-fields-close')), findsOneWidget);
+    });
+
+    testWidgets('a new dance saved after resizing narrow opens its page', (
+      tester,
+    ) async {
+      final repos = openTestRepositories();
+
+      await _pumpShell(tester, repos, size: const Size(1400, 900));
+      await tester.pumpAndSettle();
+      await tester.tap(
+        find.byKey(const ValueKey('collection-empty-new-dance')),
+      );
+      await tester.pumpAndSettle();
+      expect(find.byType(DanceEditorScreen), findsOneWidget);
+
+      // The window crosses the split breakpoint while the editor is open.
+      tester.view.physicalSize = const Size(600, 900);
+      await tester.pumpAndSettle();
+      await tester.enterText(
+        find.byKey(const ValueKey('title-field')),
+        'Saved After Narrowing',
+      );
+      await tester.tap(find.byKey(const ValueKey('save-dance')));
+      await tester.pumpAndSettle();
+
+      expect(find.byType(DanceEditorScreen), findsNothing);
+      final saved = (await repos.dances.listAll()).single;
+      expect(
+        tester
+            .widget<DanceDetailScreen>(find.byType(DanceDetailScreen))
+            .danceId,
+        saved.id,
+      );
+      await tester.pageBack();
+      await tester.pumpAndSettle();
+      expect(find.byType(DanceDetailScreen), findsNothing);
+      expect(find.byType(DanceListScreen), findsOneWidget);
+    });
+
+    testWidgets('a new dance saved after resizing wide is selected in the '
+        'pane', (tester) async {
+      final repos = openTestRepositories();
+      await repos.dances.create(_dance(id: 'd1', title: 'Existing Dance'));
+
+      await _pumpShell(tester, repos, size: const Size(600, 900));
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const ValueKey('new-dance')));
+      await tester.pumpAndSettle();
+      expect(find.byType(DanceEditorScreen), findsOneWidget);
+
+      tester.view.physicalSize = const Size(1400, 900);
+      await tester.pumpAndSettle();
+      await tester.enterText(
+        find.byKey(const ValueKey('title-field')),
+        'Saved After Widening',
+      );
+      await tester.tap(find.byKey(const ValueKey('save-dance')));
+      await tester.pumpAndSettle();
+
+      // Selected in the split view's pane, not pushed as a page over it.
+      expect(find.byType(DanceEditorScreen), findsNothing);
+      final saved = (await repos.dances.listAll()).singleWhere(
+        (d) => d.id != 'd1',
+      );
+      expect(
+        tester
+            .widget<DanceDetailScreen>(find.byType(DanceDetailScreen))
+            .danceId,
+        saved.id,
+      );
+      expect(
+        Navigator.of(tester.element(find.byType(CollectionShell))).canPop(),
+        isFalse,
+      );
+    });
+
     testWidgets('custom fields and dance trash survive narrow resize', (
       tester,
     ) async {
@@ -660,8 +869,45 @@ void main() {
 
       // Editor popped; detail pane now shows the new dance.
       expect(find.byType(DanceEditorScreen), findsNothing);
-      expect(find.byType(DanceDetailScreen), findsOneWidget);
+      final saved = (await repos.dances.listAll()).single;
+      expect(
+        tester
+            .widget<DanceDetailScreen>(find.byType(DanceDetailScreen))
+            .danceId,
+        saved.id,
+      );
       // Placeholder is gone — selection happened.
+      expect(find.text('Select a dance'), findsNothing);
+    });
+
+    testWidgets('saving an edit keeps the edited dance selected', (
+      tester,
+    ) async {
+      final repos = openTestRepositories();
+      await repos.dances.create(_dance(id: 'd1', title: 'Before Edit'));
+      await repos.dances.create(_dance(id: 'd2', title: 'Another Dance'));
+
+      await _pumpShell(tester, repos, size: const Size(1400, 900));
+      await tester.pumpAndSettle();
+
+      await tester.tap(find.text('Before Edit'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const ValueKey('edit-dance')));
+      await tester.pumpAndSettle();
+      expect(find.byType(DanceEditorScreen), findsOneWidget);
+
+      await tester.enterText(
+        find.byKey(const ValueKey('title-field')),
+        'After Edit',
+      );
+      await tester.tap(find.byKey(const ValueKey('save-dance')));
+      await tester.pumpAndSettle();
+
+      expect(find.byType(DanceEditorScreen), findsNothing);
+      final detail = tester.widget<DanceDetailScreen>(
+        find.byType(DanceDetailScreen),
+      );
+      expect(detail.danceId, 'd1');
       expect(find.text('Select a dance'), findsNothing);
     });
 
