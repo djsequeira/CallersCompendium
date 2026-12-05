@@ -80,10 +80,12 @@ class ImportFileTooLargeException implements Exception {
   String toString() => 'ImportFileTooLargeException(length: $length)';
 }
 
-/// Raised instead of [ImportFileTooLargeException] when a file over its import
-/// cap begins with a full backup's envelope ([startsWithBackupEnvelope]) and is
-/// no larger than a backup may be, so the user is sent to Restore rather than
-/// told the file is too large.
+/// Raised instead of [ImportFileTooLargeException] when a file begins with a
+/// full backup's envelope ([startsWithBackupEnvelope]) and is no larger than a
+/// backup may be, so the user is sent to Restore rather than told the file is
+/// too large. A `.csv`, `.txt` or `.md` file is judged this way at any size
+/// that is within a backup's, even under its import cap
+/// ([readImportCsvTextBytesCapped]).
 ///
 /// Carries only the typed [length] read — no user prose.
 class ImportFileIsBackupException implements Exception {
@@ -109,11 +111,12 @@ const List<int> _backupEnvelopeKey = [
 /// as the first key, followed by `:`. Only the first
 /// [kBackupEnvelopeSniffBytes] bytes are looked at.
 ///
-/// This is the cheap check for a file too large to read as an import, so it
-/// is never parsed: `encodeBackup` writes the envelope's version first, and a
-/// file that opens this way but is damaged is Restore's to refuse. A file
-/// within the import cap is judged by `isBackupContainerJson` instead, which
-/// accepts the key anywhere in the root object, unless the text is longer than
+/// This is the cheap check for a file too large to read as an import, and for
+/// a `.csv`, `.txt` or `.md` file at any size ([readImportCsvTextBytesCapped]),
+/// so it is never parsed: `encodeBackup` writes the envelope's version first,
+/// and a file that opens this way but is damaged is Restore's to refuse. Other
+/// files within the import cap are judged by `isBackupContainerJson` instead,
+/// which accepts the key anywhere in the root object, unless the text is longer than
 /// [importMaxResponseBytes] characters: then, like this sniff, it needs the key
 /// to open the object.
 bool startsWithBackupEnvelope(List<int> head) {
@@ -384,28 +387,60 @@ Future<PickedImportFile?> pickImportAnyFile() async {
   return PickedImportFile(name: file.name, bytes: bytes);
 }
 
-/// Reads a `.csv`, `.txt` or `.md` [file] under [kMaxCsvImportBytes]. Over that
-/// cap, a full backup up to [kMaxBackupFileBytes] (a backup renamed with one of
-/// these extensions) throws [ImportFileIsBackupException] rather than
-/// [ImportFileTooLargeException], so it is sent to Restore, as a backup under
-/// any other extension is. Shared by [readImportAnyFileBytes] and the
+/// Reads a `.csv`, `.txt` or `.md` [file] under [kMaxCsvImportBytes]. A full
+/// backup (a backup renamed with one of these extensions) throws
+/// [ImportFileIsBackupException] rather than being read as a spreadsheet or a
+/// text document, so it is sent to Restore, as a backup under any other
+/// extension is. That is checked from the file's opening bytes
+/// ([startsWithBackupEnvelope]), at any size, so a backup under the cap is
+/// refused as well as one over it. Over the cap, a backup up to
+/// [kMaxBackupFileBytes] throws the same exception rather than
+/// [ImportFileTooLargeException]. Shared by [readImportAnyFileBytes] and the
 /// spreadsheet and text-document pickers, so they give the same cap and the
-/// same backup allowance. This reader does not decide whether the picked bytes
-/// reach the review as a backup (see `_chooseFile` in the review screen).
-Future<Uint8List> readImportCsvTextBytesCapped(XFile file) =>
-    readImportBytesCapped(
-      file,
-      maxBytes: kMaxCsvImportBytes,
-      backupMaxBytes: kMaxBackupFileBytes,
-    );
+/// same backup handling.
+Future<Uint8List> readImportCsvTextBytesCapped(XFile file) async {
+  // A file over the backup cap is too large, as one under any other name is,
+  // so it is not sniffed; it falls through to the reader, which says so. The
+  // length is only read here, and a failure to read it leaves the sniff to
+  // the reader, as [readImportBytesCapped] does with its size hint.
+  int? length;
+  try {
+    length = await file.length();
+  } on Object {
+    // diagnostics: silent — the length is only a size hint here.
+    length = null;
+  }
+  if ((length == null || length <= kMaxBackupFileBytes) &&
+      startsWithBackupEnvelope(await _readOpeningBytes(file))) {
+    throw ImportFileIsBackupException(length ?? 0);
+  }
+  return readImportBytesCapped(
+    file,
+    maxBytes: kMaxCsvImportBytes,
+    backupMaxBytes: kMaxBackupFileBytes,
+  );
+}
+
+/// The first [kBackupEnvelopeSniffBytes] bytes of [file] (fewer if it is
+/// shorter). On a native file only those bytes are read; a web file is one
+/// chunk and is read whole by the platform, so the sniff is not cheaper there.
+Future<List<int>> _readOpeningBytes(XFile file) async {
+  final head = <int>[];
+  await for (final chunk in file.openRead()) {
+    head.addAll(chunk.take(kBackupEnvelopeSniffBytes - head.length));
+    if (head.length >= kBackupEnvelopeSniffBytes) break;
+  }
+  return head;
+}
 
 /// Reads a file chosen with [pickImportAnyFile] under the cap its extension
 /// names: [kMaxImportUsrBytes] for a `.usr`, [kMaxCsvImportBytes] for a
-/// `.csv`, `.txt` or `.md`, [kMaxImportFileBytes] otherwise. In each of the
-/// last two cases a full backup over the cap but within [kMaxBackupFileBytes]
-/// throws [ImportFileIsBackupException] rather than
-/// [ImportFileTooLargeException], so it is sent to Restore. Split out so the
-/// caps are testable without the native picker.
+/// `.csv`, `.txt` or `.md`, [kMaxImportFileBytes] otherwise. A full backup
+/// saved with a `.csv`, `.txt` or `.md` name throws [ImportFileIsBackupException]
+/// at any size ([readImportCsvTextBytesCapped]); with another extension, a
+/// backup over the cap but within [kMaxBackupFileBytes] does. Either way it is
+/// sent to Restore. Split out so the caps are testable without the native
+/// picker.
 @visibleForTesting
 Future<Uint8List> readImportAnyFileBytes(XFile file) =>
     switch (importSourceKindForFileName(file.name)) {
@@ -449,7 +484,8 @@ Future<Uint8List?> pickImportUsrFile() async {
 
 /// Default [ImportBytePicker] for a spreadsheet (#2329): opens the native
 /// open-file dialog restricted to `.csv` and reads the chosen file's bytes,
-/// under [kMaxCsvImportBytes] (a backup over it: [readImportCsvTextBytesCapped]).
+/// under [kMaxCsvImportBytes] (a backup in it, at any size:
+/// [readImportCsvTextBytesCapped]).
 /// The bytes, not decoded text, go to the review
 /// screen, which refuses a file that is not UTF-8 ([decodeCsvBytes]) rather
 /// than importing mojibake. Returns `null` when the user cancels.

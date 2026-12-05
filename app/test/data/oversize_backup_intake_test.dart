@@ -105,6 +105,51 @@ void main() {
     expect(_midSize, lessThan(kMaxBackupFileBytes));
   });
 
+  // A small full backup (well under the spreadsheet and text cap) saved with a
+  // .csv, .txt or .md name must reach the same backup message as under any
+  // other name, not be read as a spreadsheet or text document.
+  group('a small backup renamed .csv, .txt or .md', () {
+    final small = utf8.encode(_backupJson());
+    for (final name in ['backup.csv', 'Compendium backup.txt', 'backup.md']) {
+      test('$name at any size is named a backup on every route', () async {
+        expect(small.length, lessThan(kMaxCsvImportBytes));
+        final file = _named(Uint8List.fromList(small), name);
+        await expectLater(
+          readImportAnyFileBytes(file),
+          throwsA(isA<ImportFileIsBackupException>()),
+        );
+        await expectLater(
+          readImportCsvTextBytesCapped(file),
+          throwsA(isA<ImportFileIsBackupException>()),
+        );
+      });
+    }
+
+    // Mutation caught: a sniff that searches the file's opening (or the whole
+    // file) for the key, rather than requiring it as the first key of a bare
+    // `{`, would refuse a real spreadsheet or text file that only mentions the
+    // key. A quoted first cell is not an envelope: the envelope opens with a
+    // bare `{`. (A sniff that ran only above the cap is caught by the positive
+    // tests above, not these.)
+    for (final name in ['cells.csv', 'notes.txt', 'notes.md']) {
+      test(
+        '$name that only mentions the envelope key is read as text',
+        () async {
+          final text = '"{""backupContainer"": 1}",Dance\n"x",y\n';
+          final bytes = Uint8List.fromList(utf8.encode(text));
+          expect(await readImportAnyFileBytes(_named(bytes, name)), bytes);
+        },
+      );
+    }
+
+    test('a text file that names the key after its first line is read as '
+        'text', () async {
+      final text = 'Waltz Set\n{"backupContainer": 1} is quoted below\n';
+      final bytes = Uint8List.fromList(utf8.encode(text));
+      expect(await readImportCsvTextBytesCapped(_named(bytes, 'a.txt')), bytes);
+    });
+  });
+
   group('Choose file… (readImportAnyFileBytes)', () {
     for (final name in ['Compendium backup.json', 'library.ccshare']) {
       test('a $_midSize-byte backup ($name) is named a backup', () async {
