@@ -114,10 +114,12 @@ class CollectionShell extends StatefulWidget {
 /// The Collection's own commands, for callers above it: the app shell runs
 /// them for Ctrl/Cmd-N, Ctrl/Cmd-F and the macOS menu bar (PLAT-7, PLAT-8).
 ///
-/// Each returns whether a mounted Collection took it. The shell's layouts put
-/// the Collection at different tree positions, so a breakpoint crossing mounts
-/// a new [CollectionShell] before the old one goes; the newest one wins, and
-/// the old one's dispose leaves it attached.
+/// Each returns whether a mounted Collection took it. The app shell keeps one
+/// [CollectionShell] State across its layouts (it moves its body with a
+/// GlobalKey, so turning a phone across the rail width does not remount the
+/// Collection), and that State holds the commands. If they are handed to a
+/// newer shell, the newest one wins, and the old one's dispose leaves it
+/// attached.
 class CollectionCommands {
   _CollectionShellState? _shell;
 
@@ -294,7 +296,8 @@ class _CollectionShellState extends State<CollectionShell> {
   /// new dance the active one. Wide, it selects the dance so the detail pane
   /// shows it, through [_onSelectDance]: creating a dance is a local selection
   /// and carries the same contract — exits import mode, clears any online
-  /// preview. Narrow, it pushes the dance's detail page, as a row tap and an
+  /// preview. If the selection took, it then has the list scroll to the
+  /// dance's row ([DanceListCommands.revealDance]). Narrow, it pushes the dance's detail page, as a row tap and an
   /// online import do. It broadcasts nothing and reloads nothing: the list and
   /// the detail screen read the database directly, so the save reaches them on
   /// its own.
@@ -308,6 +311,8 @@ class _CollectionShellState extends State<CollectionShell> {
     if (!mounted) return;
     if (_wide) {
       _onSelectDance(danceId);
+      // Not while an import is committing, which refuses the selection.
+      if (_selectedDanceId == danceId) _list?.revealDance(danceId);
       return;
     }
     await Navigator.of(context).push<bool>(
@@ -668,13 +673,15 @@ class _CollectionShellState extends State<CollectionShell> {
   void _onDetailRestored() {}
 
   /// Called by the embedded [DanceDetailScreen] after duplication.
-  /// Selects the new id; the copy reaches the list through its own stream.
+  /// Selects the new id and scrolls the list to it once the copy reaches the
+  /// list through its own stream.
   void _onNavigateTo(String danceId) {
     setState(() {
       _selectedDanceId = danceId;
       _detailMode = _DetailMode.none;
       _clearOnlinePreview();
     });
+    _list?.revealDance(danceId);
   }
 
   @override

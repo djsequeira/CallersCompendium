@@ -633,7 +633,8 @@ you can type a whole line at once; see
 
 When you save, the new dance opens so you can review it without having to find
 it in the list. Where the list and detail pane are side by side, on a wide enough
-screen or window, it is selected in the detail pane; where they are not, as on
+screen or window, it is selected in the detail pane and the list scrolls to its
+row (unless your search or filters leave it out); where they are not, as on
 a phone, it opens on its own page, and **Back** returns you to the
 list. Saving changes to a dance you opened with
 **Edit** returns you to that dance.
@@ -693,7 +694,9 @@ undone.
 - **Duplicate** a dance to spin off a variation without disturbing the original.
   The copy is titled "(copy)" and is related to the same dances as the original
   (and joins its group of related dances, if it is in one), with those dances
-  linking back to it.
+  linking back to it. **Duplicate** on the dance itself opens the copy; where
+  the list sits beside it, the list also scrolls to the copy's row, unless
+  your search or filters leave the copy out.
 - **Add tags** to a single dance from the actions menu on its row (the three
   vertical dots), without entering selection mode. You can pick existing
   tags or create new ones, and the change can be undone. The same menu also
