@@ -11616,37 +11616,62 @@ class AppLocalizationsJa extends AppLocalizations {
   String get publishedCollectionUnsupported => 'このコレクションには新しいアプリバージョンが必要です。';
 
   @override
-  String publishedCollectionImportedVersion(String version) {
-    return 'インポート済みバージョン: $version';
-  }
-
-  @override
-  String publishedCollectionHeldCount(int held, int total) {
-    return '$total 件中 $held 件のダンスを保持';
-  }
-
-  @override
-  String publishedCollectionDetails(String id, String version, int count) {
-    return '$id · $version · ダンス $count件';
-  }
-
-  @override
-  String publishedCollectionPermission(
-    String license,
-    String grantor,
-    String holder,
-    String basis,
-    String fields,
-  ) {
-    return 'ライセンス: $license\n許可: $grantor が $holder に $basis に基づく利用許可を付与。対象フィールド: $fields';
-  }
-
-  @override
   String get publishedCollectionNoCoveredFields => 'なし';
 
   @override
-  String publishedCollectionSupersedes(String version) {
-    return 'バージョン $version を置き換え';
+  String publishedCollectionSummary(int count, String version) {
+    String _temp0 = intl.Intl.pluralLogic(
+      count,
+      locale: localeName,
+      other: 'ダンス $count件',
+    );
+    return '$_temp0 · バージョン $version';
+  }
+
+  @override
+  String publishedCollectionRightsLine(String label, String value) {
+    return '$label: $value';
+  }
+
+  @override
+  String get publishedCollectionLicenseLabel => 'ライセンス';
+
+  @override
+  String get publishedCollectionLicenseNone => 'ライセンスなし';
+
+  @override
+  String get publishedCollectionGrantorLabel => '許可元';
+
+  @override
+  String get publishedCollectionHolderLabel => '許可先';
+
+  @override
+  String get publishedCollectionBasisLabel => '根拠';
+
+  @override
+  String get publishedCollectionCoversLabel => '対象';
+
+  @override
+  String get publishedCollectionNotImported => 'まだライブラリにありません';
+
+  @override
+  String publishedCollectionInLibrary(int held, int total) {
+    String _temp0 = intl.Intl.pluralLogic(
+      total,
+      locale: localeName,
+      other: '$total 件中 $held 件のダンスがライブラリにあります',
+    );
+    return '$_temp0';
+  }
+
+  @override
+  String publishedCollectionUpdateAvailable(String version) {
+    return 'アップデートあり: お使いのバージョンは $version です';
+  }
+
+  @override
+  String publishedCollectionNewerImported(String version) {
+    return '新しいバージョン ($version) をすでにお持ちのため、このバージョンはインポートできません';
   }
 
   @override

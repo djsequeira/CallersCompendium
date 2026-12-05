@@ -12102,37 +12102,64 @@ class AppLocalizationsDa extends AppLocalizations {
       'Denne samling kræver en nyere appversion.';
 
   @override
-  String publishedCollectionImportedVersion(String version) {
-    return 'Importeret version: $version';
-  }
-
-  @override
-  String publishedCollectionHeldCount(int held, int total) {
-    return '$held af $total danse gemt';
-  }
-
-  @override
-  String publishedCollectionDetails(String id, String version, int count) {
-    return '$id · $version · $count danse';
-  }
-
-  @override
-  String publishedCollectionPermission(
-    String license,
-    String grantor,
-    String holder,
-    String basis,
-    String fields,
-  ) {
-    return 'Licens: $license\nTilladelse: $grantor giver $holder tilladelse på grundlag af $basis. Omfattede felter: $fields';
-  }
-
-  @override
   String get publishedCollectionNoCoveredFields => 'ingen';
 
   @override
-  String publishedCollectionSupersedes(String version) {
-    return 'Erstatter version $version';
+  String publishedCollectionSummary(int count, String version) {
+    String _temp0 = intl.Intl.pluralLogic(
+      count,
+      locale: localeName,
+      other: '$count danse',
+      one: '$count dans',
+    );
+    return '$_temp0 · version $version';
+  }
+
+  @override
+  String publishedCollectionRightsLine(String label, String value) {
+    return '$label: $value';
+  }
+
+  @override
+  String get publishedCollectionLicenseLabel => 'Licens';
+
+  @override
+  String get publishedCollectionLicenseNone => 'Ingen licens';
+
+  @override
+  String get publishedCollectionGrantorLabel => 'Tilladelse fra';
+
+  @override
+  String get publishedCollectionHolderLabel => 'Givet til';
+
+  @override
+  String get publishedCollectionBasisLabel => 'Grundlag';
+
+  @override
+  String get publishedCollectionCoversLabel => 'Omfatter';
+
+  @override
+  String get publishedCollectionNotImported => 'Endnu ikke i dit bibliotek';
+
+  @override
+  String publishedCollectionInLibrary(int held, int total) {
+    String _temp0 = intl.Intl.pluralLogic(
+      total,
+      locale: localeName,
+      other: '$held af $total danse i dit bibliotek',
+      one: '$held af $total dans i dit bibliotek',
+    );
+    return '$_temp0';
+  }
+
+  @override
+  String publishedCollectionUpdateAvailable(String version) {
+    return 'Opdatering tilgængelig: Du har version $version';
+  }
+
+  @override
+  String publishedCollectionNewerImported(String version) {
+    return 'Du har allerede en nyere version ($version), så denne kan ikke importeres';
   }
 
   @override

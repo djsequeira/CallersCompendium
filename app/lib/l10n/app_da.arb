@@ -11610,29 +11610,57 @@
   "@publishedCollectionUnsupported": {
     "x-sourceSha256": "7bcb35dcc2b5b0c01fbdb7fae8eb4eee909ad16bda159641021e13a2814c1f7c"
   },
-  "publishedCollectionImportedVersion": "Importeret version: {version}",
-  "@publishedCollectionImportedVersion": {
-    "x-sourceSha256": "8ca9a7cb8f393306ec52a9d3d6efa46fdba7ac540cc8c04b156f44a2b9f977a6"
-  },
-  "publishedCollectionHeldCount": "{held} af {total} danse gemt",
-  "@publishedCollectionHeldCount": {
-    "x-sourceSha256": "e9782539b6eab4a6c801a4323da794be6567d4c71363b94c2a4ee6b57747b2b0"
-  },
-  "publishedCollectionDetails": "{id} · {version} · {count} danse",
-  "@publishedCollectionDetails": {
-    "x-sourceSha256": "ebb910dba0722f7dd04d3ea953aceee41ba0238f0dd1bbfb3c03a93663f7fd67"
-  },
-  "publishedCollectionPermission": "Licens: {license}\nTilladelse: {grantor} giver {holder} tilladelse på grundlag af {basis}. Omfattede felter: {fields}",
-  "@publishedCollectionPermission": {
-    "x-sourceSha256": "1c4ef5b148a542934dd2d630141a4209a08b606bcc7d69b6705bda04e41bafb2"
-  },
   "publishedCollectionNoCoveredFields": "ingen",
   "@publishedCollectionNoCoveredFields": {
     "x-sourceSha256": "140bedbf9c3f6d56a9846d2ba7088798683f4da0c248231336e6a05679e4fdfe"
   },
-  "publishedCollectionSupersedes": "Erstatter version {version}",
-  "@publishedCollectionSupersedes": {
-    "x-sourceSha256": "284aeb42ae95b58f9aafc2bf463c0cfbd95a7e3a6707441badaf38a7e0e037e1"
+  "publishedCollectionSummary": "{count, plural, =1{{count} dans} other{{count} danse}} · version {version}",
+  "@publishedCollectionSummary": {
+    "x-sourceSha256": "cdba438eab4e6776ce36665994ec99060e208ab64cc2d8e620a2c7ec89692467"
+  },
+  "publishedCollectionRightsLine": "{label}: {value}",
+  "@publishedCollectionRightsLine": {
+    "x-sourceSha256": "228959acecadf2e1bbb428ff3b98a8f7549ad658fa455925a1b10356ab2b4572"
+  },
+  "publishedCollectionLicenseLabel": "Licens",
+  "@publishedCollectionLicenseLabel": {
+    "x-sourceSha256": "c011d6097bfbc8e936280addcf2e3e7d06ea2223ffd596973191b800a7035c32"
+  },
+  "publishedCollectionLicenseNone": "Ingen licens",
+  "@publishedCollectionLicenseNone": {
+    "x-sourceSha256": "322fa1e6aa26b491809dbdc11fd2a6c4225e5d3b8f41d4bdbef87a467a686250"
+  },
+  "publishedCollectionGrantorLabel": "Tilladelse fra",
+  "@publishedCollectionGrantorLabel": {
+    "x-sourceSha256": "510289345d4366b26b2ad43e8b311a49ecac775285b11707841a8b1acd1a816b"
+  },
+  "publishedCollectionHolderLabel": "Givet til",
+  "@publishedCollectionHolderLabel": {
+    "x-sourceSha256": "4c1a1b57e3306abc58e7f29807c6b7891bf0a7f11c939f0ac40f99182c5e6398"
+  },
+  "publishedCollectionBasisLabel": "Grundlag",
+  "@publishedCollectionBasisLabel": {
+    "x-sourceSha256": "cb8d295f1603859ad0226452e9d2a5e6b772cba0cc8a94632fe9c4e73e18c09d"
+  },
+  "publishedCollectionCoversLabel": "Omfatter",
+  "@publishedCollectionCoversLabel": {
+    "x-sourceSha256": "3f8d88db585d15e79b9d4b833b88b9bde9cb12b58a130379699b2d255198c810"
+  },
+  "publishedCollectionNotImported": "Endnu ikke i dit bibliotek",
+  "@publishedCollectionNotImported": {
+    "x-sourceSha256": "7e64a26b6811b1a47fd156ac7a4e8aa51535fc84da23c2ce8f7851363e55031c"
+  },
+  "publishedCollectionInLibrary": "{total, plural, =1{{held} af {total} dans i dit bibliotek} other{{held} af {total} danse i dit bibliotek}}",
+  "@publishedCollectionInLibrary": {
+    "x-sourceSha256": "15f86a71a830c38cfd8d77585115d053313821e8c9ee644e0a20bd2e22212fc5"
+  },
+  "publishedCollectionUpdateAvailable": "Opdatering tilgængelig: Du har version {version}",
+  "@publishedCollectionUpdateAvailable": {
+    "x-sourceSha256": "6f2aaf302306c7762e3bfd20d35a0cfeb269de0259379b24638ee9030f37ff7d"
+  },
+  "publishedCollectionNewerImported": "Du har allerede en nyere version ({version}), så denne kan ikke importeres",
+  "@publishedCollectionNewerImported": {
+    "x-sourceSha256": "e603ad144214c03c7ea4fb869baec235ecd5c3685942006ab5e970aa59cdd62c"
   },
   "dialectEditorSectionMoveWordings": "Skabeloner til bevægelsesformulering",
   "@dialectEditorSectionMoveWordings": {
